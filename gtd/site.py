@@ -241,7 +241,9 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
   border-radius:6px;padding:6px 8px;min-width:0}
 .pform .wide{grid-column:1/-1}
 .pform .btns{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
-.act.prio.on{color:var(--stale);border-color:var(--stale);font-weight:600}
+.trow{display:flex;gap:6px;align-items:flex-start;justify-content:space-between}
+.star{flex:none;font-size:22px;line-height:1;color:var(--faint);background:none;border:0;padding:0 2px;cursor:pointer;min-width:32px;min-height:32px}
+.star.on{color:#E0A100}
 .pnotes{display:grid;gap:4px;border-top:1px dashed var(--line);padding-top:8px}
 .pnotes .lbl{font:600 11px var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
 .pnotes .pn{display:flex;gap:8px;align-items:baseline;font-size:14px}
@@ -534,7 +536,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     if (ws) { saveWho(ws.dataset.id); return; }
     const ns = e.target.closest('.cat-new-save');
     if (ns) { saveNewCategory(ns.dataset.id); return; }
-    const pr = e.target.closest('.act.prio');
+    const pr = e.target.closest('button.star');
     if (pr) {
       const it = all.find(x => x.id === pr.dataset.id); if (!it) return;
       const was = prioOf(it), now = was === 'high' ? '' : 'high';
@@ -578,8 +580,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     const links = [it.gmail && it.gmail !== it.url ? `<a href="${esc(it.gmail)}" target="_blank" rel="noopener">✉ Gmail</a>` : '',
                    it.body ? `<button class="readbtn" data-id="${esc(it.id)}" aria-expanded="${reading === it.id}">📖 ${reading === it.id ? 'Close' : 'Read'}</button>` : ''].filter(Boolean).join('');
     const meta = [it.who, it.source].filter(Boolean).map(esc).join(' · ') + (links ? `<span class="links">${links}</span>` : '');
-    const tags = [...(prioOf(it) === 'high' ? ['<span class="tag p-high">⭐ priority</span>'] : []),
-                  ...(prioOf(it) === 'low' ? ['<span class="tag">low</span>'] : []),
+    const tags = [...(prioOf(it) === 'low' ? ['<span class="tag">low</span>'] : []),
                   ...(statusOf(it) === 'waiting' ? [`<span class="tag">🕓 ${waitOf(it) ? 'waiting on ' + esc(waitOf(it)) : 'waiting'} · ${waitingAge(it)}</span>`] : []),
                   ...(catOf(it) && statusOf(it) === 'reference' ? [`<span class="tag">🗄 ${esc(catOf(it))}</span>`] : []),
                   ...it.tags.map(t => `<span class="tag">${esc(t)}</span>`)].join('');
@@ -602,7 +603,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     const st = statusOf(it);
     const acts = db ? `<div class="acts">${Object.keys(ACTIONS).filter(d => d !== st && !(st === 'trash' && d !== 'inbox') && (d !== 'done' || st === 'next' || st === 'waiting'))
       .map(d => d === 'reference' ? `<button class="act reference to-cat" data-id="${esc(it.id)}">${ACTIONS[d]} ▾</button>`
-                                  : `<button class="act ${d}" data-id="${esc(it.id)}" data-d="${d}">${ACTIONS[d]}</button>`).join('')}${st === 'reference' ? `<button class="act to-cat" data-id="${esc(it.id)}">🏷 Category ▾</button>` : ''}${st === 'waiting' ? `<button class="act to-who" data-id="${esc(it.id)}">👤 ${waitOf(it) ? 'Change who' : 'Who?'}</button>` : ''}${st !== 'trash' ? `<button class="act to-proj" data-id="${esc(it.id)}">📁 Project</button>` : ''}${st !== 'trash' ? `<button class="act prio${prioOf(it) === 'high' ? ' on' : ''}" data-id="${esc(it.id)}" aria-pressed="${prioOf(it) === 'high'}">${prioOf(it) === 'high' ? '★ Priority' : '☆ Priority'}</button>` : ''}</div>` +
+                                  : `<button class="act ${d}" data-id="${esc(it.id)}" data-d="${d}">${ACTIONS[d]}</button>`).join('')}${st === 'reference' ? `<button class="act to-cat" data-id="${esc(it.id)}">🏷 Category ▾</button>` : ''}${st === 'waiting' ? `<button class="act to-who" data-id="${esc(it.id)}">👤 ${waitOf(it) ? 'Change who' : 'Who?'}</button>` : ''}${st !== 'trash' ? `<button class="act to-proj" data-id="${esc(it.id)}">📁 Project</button>` : ''}</div>` +
       (filing === it.id ? `<div class="pick"><select data-id="${esc(it.id)}" class="cat-pick"><option value="">Archive under…</option>
         ${allCategories().map(c => `<option value="${esc(c)}"${c === catOf(it) ? ' selected' : ''}>${esc(c)}</option>`).join('')}
         <option value="__none">No category</option><option value="__new">➕ New category…</option></select><button class="act pick-cancel">Cancel</button></div>` : '') +
@@ -615,7 +616,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
         <option value="__new">➕ New project from this…</option></select><button class="act pick-cancel">Cancel</button></div>` : '') : '';
     const title = c && c.summary ? (it.url ? `<a class="t" href="${esc(it.url)}" target="_blank" rel="noopener">${esc(c.summary)}</a>` : `<span class="t">${esc(c.summary)}</span>`) : titleHtml;
     return `<article class="it ${esc(prioOf(it))}"><div class="ic" aria-hidden="true">${esc(it.icon)}</div>
-      <div class="main">${title}${meta ? `<div class="meta">${meta}</div>` : ''}
+      <div class="main"><div class="trow">${title}${db && statusOf(it) !== 'trash' ? `<button class="star${prioOf(it) === 'high' ? ' on' : ''}" data-id="${esc(it.id)}" aria-pressed="${prioOf(it) === 'high'}" aria-label="Priority" title="Priority">${prioOf(it) === 'high' ? '★' : '☆'}</button>` : prioOf(it) === 'high' ? '<span class="star on" aria-label="Priority">★</span>' : ''}</div>${meta ? `<div class="meta">${meta}</div>` : ''}
         ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
         ${reading === it.id ? `<div class="body">${esc(it.body)}</div>` : it.snippet ? `<div class="snip">${esc(it.snippet)}</div>` : ''}${cal}
         ${tags ? `<div class="tags">${tags}</div>` : ''}</div>
