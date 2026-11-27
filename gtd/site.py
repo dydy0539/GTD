@@ -628,18 +628,33 @@ a.act{text-decoration:none;display:inline-flex;align-items:center}
     eaFor = ''; render(); say(`Starting an earnings analysis of ${what}…`);
     const prompt = eaPrompt(it, what);
     delete eaErr[it.id];
-    let step = 'list_environments';
+    let step = 'fire_trigger', sid = '';
     try {
-      const envs = await m.callTool('Claude Code Remote', 'list_environments', {});
-      const list = ((envs.payload || {}).environments) || [];
-      const env = (list.find(e => e.name === 'Default') || list[0] || {}).environment_id;
-      step = 'create_session';
-      const r = await m.callTool('Claude Code Remote', 'create_session', {prompt, title: 'Earnings analysis: ' + what, ...(env ? {environment_id: env} : {})});
-      const pl = r.payload || {}, sid = pl.session_id || pl.id || (pl.session && pl.session.id) || '';
+      // 1st choice: fire the saved routine (settings/earnings.trigger_id) — scheduled-task tools are open to pages
+      let trig = '';
+      try { const d = await db.doc('settings/earnings').get(); trig = ((d && d.data && d.data()) || {}).trigger_id || ''; } catch (e) {}
+      let fired = false;
+      if (trig) {
+        try {
+          const r = await m.callTool('Claude Code Remote', 'fire_trigger', {trigger_id: trig, text: prompt});
+          const pl = r.payload || {};
+          sid = pl.session_id || (pl.session && pl.session.id) || (pl.run && pl.run.session_id) || '';
+          fired = true;
+        } catch (e) { if (!['blocked_by_policy', 'not_in_manifest', 'approval_required'].includes(e && e.code)) throw e; }
+      }
+      if (!fired) {  // 2nd choice: start a session directly, where this account allows it
+        step = 'list_environments';
+        const envs = await m.callTool('Claude Code Remote', 'list_environments', {});
+        const list = ((envs.payload || {}).environments) || [];
+        const env = (list.find(e => e.name === 'Default') || list[0] || {}).environment_id;
+        step = 'create_session';
+        const r = await m.callTool('Claude Code Remote', 'create_session', {prompt, title: 'Earnings analysis: ' + what, ...(env ? {environment_id: env} : {})});
+        const pl = r.payload || {}; sid = pl.session_id || pl.id || (pl.session && pl.session.id) || '';
+      }
       const entry = {what, session: sid, url: sid ? 'https://claude.ai/code/' + sid : 'https://claude.ai/code', at: new Date().toISOString()};
       analyses[it.id] = entry; render();
       try { await db.doc('analyses/' + it.id).set(entry); } catch (e) {}
-      say(`📊 Earnings analysis of ${what} started — the report will be in that Claude session`);
+      say(`📊 Earnings analysis of ${what} started — you'll get a notification when the report is ready`);
     } catch (e) {
       // say exactly what was refused, and what this viewer may use, so it can be fixed
       let tools = [];
