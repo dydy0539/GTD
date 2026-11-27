@@ -249,6 +249,10 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
 .trow .t{flex:1;min-width:0}
 .ea-form{flex-wrap:wrap}
 .ea-form .ea-what{flex:1 1 100% !important}
+.ea-err{font-size:13px;color:var(--high);margin-top:4px;line-height:1.45}
+.ea-err code{font:12px var(--mono)}
+.ea-err a{color:var(--accent);display:inline-block;margin-top:2px}
+a.act{text-decoration:none;display:inline-flex;align-items:center}
 .ea-done{font-size:13px;color:var(--muted);margin-top:2px}
 .ea-done a{color:var(--accent)}
 .pnotes{display:grid;gap:4px;border-top:1px dashed var(--line);padding-top:8px}
@@ -373,7 +377,15 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
   let editing = '', picking = '', filing = '', newCatFor = '', whoFor = '', reading = '', eaFor = '';
   // 📊 earnings analysis: starts a Claude session (Claude Code Remote connector) that runs the earnings-analysis skill;
   // analyses/<item id> = {what, session, url, at} remembers it so the item links to the result
-  const analyses = {};
+  const analyses = {}, eaErr = {};
+  const eaPrompt = (it, what) => {
+    const extra = [it.note, it.snippet, it.url].filter(Boolean).join('\n');
+    return `Use my earnings-analysis skill (anthropic-skills:earnings-analysis) to analyze the most recent quarterly earnings of: ${what}.\n`
+      + `Find the earnings press release, slides and call transcript yourself (the Quartr connector if you have it, else the company's investor-relations site), `
+      + `run the skill's document check, then produce its HTML report and publish it as an artifact. Reply at the end with the artifact link.`
+      + (extra ? `\n\nContext from my GTD list item "${it.title}":\n${extra}` : '');
+  };
+  const chatLink = (it, what) => 'https://claude.ai/new?q=' + encodeURIComponent(eaPrompt(it, what));
   const mcpP = (async () => { try { return window.claude ? await window.claude.use('mcp') : null; } catch (e) { return null; } })();
   const categories = new Set();  // archive categories: from the page's database + those already used
   const waitOf = it => (decided[it.id] && decided[it.id].waiting_on !== undefined ? decided[it.id].waiting_on : it.waiting_on) || '';
@@ -598,11 +610,15 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     const a = analyses[it.id];
     const started = a ? `<div class="ea-done">📊 Earnings analysis of <b>${esc(a.what)}</b> started ${esc(new Date(a.at).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}))} ·
       <a href="${esc(a.url)}" target="_blank" rel="noopener">open the session</a></div>` : '';
-    if (eaFor !== it.id) return started;
+    const er = eaErr[it.id];
+    const failed = er ? `<div class="ea-err">Couldn’t start it: Claude Code Remote’s <code>${esc(er.step)}</code> was refused (<code>${esc(er.code)}</code>${er.message ? ': ' + esc(er.message.slice(0, 160)) : ''}).
+      Tools this page may use there: ${er.tools.length ? er.tools.map(t => `<code>${esc(t)}</code>`).join(', ') : 'none listed'}.
+      <a href="${esc(chatLink(it, er.what))}" target="_blank" rel="noopener">Open it in a new Claude chat instead →</a></div>` : '';
+    if (eaFor !== it.id) return started + failed;
     const guess = it.title.replace(/\b(earnings|results|review|analysis|call|transcript|q[1-4]|fy\d+)\b/gi, '').replace(/\s{2,}/g, ' ').trim() || it.title;
-    return started + `<div class="pick ea-form"><input class="ea-what" data-id="${esc(it.id)}" value="${esc(guess)}" aria-label="Company or ticker" placeholder="Company or ticker, e.g. Lumentum (LITE)"
+    return started + failed + `<div class="pick ea-form"><input class="ea-what" data-id="${esc(it.id)}" value="${esc(guess)}" aria-label="Company or ticker" placeholder="Company or ticker, e.g. Lumentum (LITE)"
         style="flex:1;min-width:0;font:15px var(--sans);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)">
-      <button class="act ea-go" data-id="${esc(it.id)}">Run earnings analysis</button><button class="act pick-cancel">Cancel</button></div>`;
+      <button class="act ea-go" data-id="${esc(it.id)}">Run earnings analysis</button><a class="act ea-chat" data-id="${esc(it.id)}" href="${esc(chatLink(it, guess))}" target="_blank" rel="noopener">Open in a chat</a><button class="act pick-cancel">Cancel</button></div>`;
   }
   async function runEarnings(it){
     const box = document.querySelector(`.ea-what[data-id="${CSS.escape(it.id)}"]`), what = (box && box.value || '').trim();
@@ -610,15 +626,14 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     const m = await mcpP;
     if (!m) { say('Open this page on claude.ai to start an analysis.'); return; }
     eaFor = ''; render(); say(`Starting an earnings analysis of ${what}…`);
-    const extra = [it.note, it.snippet, it.url].filter(Boolean).join('\n');
-    const prompt = `Use my earnings-analysis skill (anthropic-skills:earnings-analysis) to analyze the most recent quarterly earnings of: ${what}.\n`
-      + `Find the earnings press release, slides and call transcript yourself (the Quartr connector if you have it, else the company's investor-relations site), `
-      + `run the skill's document check, then produce its HTML report and publish it as an artifact. Reply at the end with the artifact link.`
-      + (extra ? `\n\nContext from my GTD list item "${it.title}":\n${extra}` : '');
+    const prompt = eaPrompt(it, what);
+    delete eaErr[it.id];
+    let step = 'list_environments';
     try {
       const envs = await m.callTool('Claude Code Remote', 'list_environments', {});
       const list = ((envs.payload || {}).environments) || [];
       const env = (list.find(e => e.name === 'Default') || list[0] || {}).environment_id;
+      step = 'create_session';
       const r = await m.callTool('Claude Code Remote', 'create_session', {prompt, title: 'Earnings analysis: ' + what, ...(env ? {environment_id: env} : {})});
       const pl = r.payload || {}, sid = pl.session_id || pl.id || (pl.session && pl.session.id) || '';
       const entry = {what, session: sid, url: sid ? 'https://claude.ai/code/' + sid : 'https://claude.ai/code', at: new Date().toISOString()};
@@ -626,8 +641,11 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
       try { await db.doc('analyses/' + it.id).set(entry); } catch (e) {}
       say(`📊 Earnings analysis of ${what} started — the report will be in that Claude session`);
     } catch (e) {
-      say(e && (e.code === 'not_granted' || e.code === 'approval_required') ? 'Allow Claude Code Remote to start analyses from this page.'
-        : e && e.code === 'server_not_connected' ? 'Claude Code Remote isn’t connected for this page.' : 'Couldn’t start the analysis. Try again.');
+      // say exactly what was refused, and what this viewer may use, so it can be fixed
+      let tools = [];
+      try { const lt = await m.listTools('Claude Code Remote'); tools = ((lt.servers || [])[0] || {}).tools || []; } catch (e2) {}
+      eaErr[it.id] = {what, step, code: (e && e.code) || 'error', message: (e && e.message) || '', tools: tools.map(t => t.name || t).filter(Boolean)};
+      render();
     }
   }
 
@@ -1146,6 +1164,11 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     catch (e) { say('Couldn’t save that. Try again.'); }
   }
   onLists('keydown', e => { if (e.target.classList.contains('who-new') && e.key === 'Enter') saveWho(e.target.dataset.id); });
+  onLists('input', e => {
+    if (!e.target.classList.contains('ea-what')) return;
+    const it = all.find(x => x.id === e.target.dataset.id), a = e.target.parentElement.querySelector('.ea-chat');
+    if (it && a) a.href = chatLink(it, e.target.value.trim() || it.title);
+  });
   onLists('keydown', e => { if (e.target.classList.contains('ea-what') && e.key === 'Enter') { const it = all.find(x => x.id === e.target.dataset.id); if (it) runEarnings(it); } });
   async function saveNewCategory(id){
     const box = document.querySelector(`.cat-new[data-id="${CSS.escape(id)}"]`);
