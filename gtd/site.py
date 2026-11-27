@@ -244,6 +244,13 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
 .trow{display:flex;gap:6px;align-items:flex-start;justify-content:space-between}
 .star{flex:none;font-size:22px;line-height:1;color:var(--faint);background:none;border:0;padding:0 2px;cursor:pointer;min-width:32px;min-height:32px}
 .star.on{color:#E0A100}
+.ea{flex:none;font-size:17px;line-height:1;background:none;border:0;padding:0 2px;cursor:pointer;min-width:32px;min-height:32px;opacity:.55}
+.ea:hover,.ea:focus-visible{opacity:1}
+.trow .t{flex:1;min-width:0}
+.ea-form{flex-wrap:wrap}
+.ea-form .ea-what{flex:1 1 100% !important}
+.ea-done{font-size:13px;color:var(--muted);margin-top:2px}
+.ea-done a{color:var(--accent)}
 .pnotes{display:grid;gap:4px;border-top:1px dashed var(--line);padding-top:8px}
 .pnotes .lbl{font:600 11px var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
 .pnotes .pn{display:flex;gap:8px;align-items:baseline;font-size:14px}
@@ -363,7 +370,11 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
   const ACTIONS = {done:'✓ Done', next:'✅ Next', waiting:'🕓 Waiting', trash:'🗑 Trash', later:'⏳ Later', someday:'💭 Someday', reference:'🗄 Archive', inbox:'↩ Back to in-tray'};
   const DONE = {done:'Done', next:'Moved to Next actions', waiting:'Moved to Waiting for', trash:'Moved to Trash', later:'Saved for later', someday:'Moved to Someday / maybe', reference:'Archived for reference', inbox:'Back in the in-tray'};
   const decided = {}, edits = {};
-  let editing = '', picking = '', filing = '', newCatFor = '', whoFor = '', reading = '';
+  let editing = '', picking = '', filing = '', newCatFor = '', whoFor = '', reading = '', eaFor = '';
+  // 📊 earnings analysis: starts a Claude session (Claude Code Remote connector) that runs the earnings-analysis skill;
+  // analyses/<item id> = {what, session, url, at} remembers it so the item links to the result
+  const analyses = {};
+  const mcpP = (async () => { try { return window.claude ? await window.claude.use('mcp') : null; } catch (e) { return null; } })();
   const categories = new Set();  // archive categories: from the page's database + those already used
   const waitOf = it => (decided[it.id] && decided[it.id].waiting_on !== undefined ? decided[it.id].waiting_on : it.waiting_on) || '';
   const waitingAge = it => { const d = decided[it.id], t = Date.parse((d && d.decision === 'waiting' && d.at) || it.waiting_since || it.at);
@@ -528,7 +539,12 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     if (tc) { filing = filing === tc.dataset.id ? '' : tc.dataset.id; picking = ''; render(); return; }
     const tp = e.target.closest('.to-proj');
     if (tp) { picking = picking === tp.dataset.id ? '' : tp.dataset.id; render(); return; }
-    if (e.target.closest('.pick-cancel')) { picking = ''; filing = ''; newCatFor = ''; whoFor = ''; render(); return; }
+    if (e.target.closest('.pick-cancel')) { picking = ''; filing = ''; newCatFor = ''; whoFor = ''; eaFor = ''; render(); return; }
+    const ea = e.target.closest('button.ea');
+    if (ea) { eaFor = eaFor === ea.dataset.id ? '' : ea.dataset.id; render();
+      const box = document.querySelector(`.ea-what[data-id="${CSS.escape(ea.dataset.id)}"]`); if (box) box.focus(); return; }
+    const eg = e.target.closest('.ea-go');
+    if (eg) { const it = all.find(x => x.id === eg.dataset.id); if (it) runEarnings(it); return; }
     const tw = e.target.closest('.to-who');
     if (tw) { whoFor = whoFor === tw.dataset.id ? '' : tw.dataset.id; render();
       const box = document.querySelector(`.who-new[data-id="${CSS.escape(tw.dataset.id)}"]`); if (box) box.focus(); return; }
@@ -554,6 +570,10 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
       snap.docs.forEach(d => { const v = d.data(); if (v && ACTIONS[v.decision]) decided[d.id] = v; });
       render();
     }, () => { db = null; render(); });
+    db.collection('analyses').onSnapshot(snap => {
+      for (const k of Object.keys(analyses)) delete analyses[k];
+      snap.docs.forEach(d => { const v = d.data(); if (v && v.what) analyses[d.id] = v; }); render();
+    }, () => {});
     db.collection('categories').onSnapshot(snap => {
       categories.clear(); snap.docs.forEach(d => { const v = d.data(); if (v && v.name) categories.add(v.name); }); render();
     }, () => {});
@@ -572,6 +592,43 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
       snap.docs.forEach(d => { const v = d.data(); if (v && v.start) edits[d.id] = v; });
       render();
     }, () => {});
+  }
+
+  function eaBlock(it){
+    const a = analyses[it.id];
+    const started = a ? `<div class="ea-done">📊 Earnings analysis of <b>${esc(a.what)}</b> started ${esc(new Date(a.at).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}))} ·
+      <a href="${esc(a.url)}" target="_blank" rel="noopener">open the session</a></div>` : '';
+    if (eaFor !== it.id) return started;
+    const guess = it.title.replace(/\b(earnings|results|review|analysis|call|transcript|q[1-4]|fy\d+)\b/gi, '').replace(/\s{2,}/g, ' ').trim() || it.title;
+    return started + `<div class="pick ea-form"><input class="ea-what" data-id="${esc(it.id)}" value="${esc(guess)}" aria-label="Company or ticker" placeholder="Company or ticker, e.g. Lumentum (LITE)"
+        style="flex:1;min-width:0;font:15px var(--sans);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)">
+      <button class="act ea-go" data-id="${esc(it.id)}">Run earnings analysis</button><button class="act pick-cancel">Cancel</button></div>`;
+  }
+  async function runEarnings(it){
+    const box = document.querySelector(`.ea-what[data-id="${CSS.escape(it.id)}"]`), what = (box && box.value || '').trim();
+    if (!what) { if (box) box.focus(); return; }
+    const m = await mcpP;
+    if (!m) { say('Open this page on claude.ai to start an analysis.'); return; }
+    eaFor = ''; render(); say(`Starting an earnings analysis of ${what}…`);
+    const extra = [it.note, it.snippet, it.url].filter(Boolean).join('\n');
+    const prompt = `Use my earnings-analysis skill (anthropic-skills:earnings-analysis) to analyze the most recent quarterly earnings of: ${what}.\n`
+      + `Find the earnings press release, slides and call transcript yourself (the Quartr connector if you have it, else the company's investor-relations site), `
+      + `run the skill's document check, then produce its HTML report and publish it as an artifact. Reply at the end with the artifact link.`
+      + (extra ? `\n\nContext from my GTD list item "${it.title}":\n${extra}` : '');
+    try {
+      const envs = await m.callTool('Claude Code Remote', 'list_environments', {});
+      const list = ((envs.payload || {}).environments) || [];
+      const env = (list.find(e => e.name === 'Default') || list[0] || {}).environment_id;
+      const r = await m.callTool('Claude Code Remote', 'create_session', {prompt, title: 'Earnings analysis: ' + what, ...(env ? {environment_id: env} : {})});
+      const pl = r.payload || {}, sid = pl.session_id || pl.id || (pl.session && pl.session.id) || '';
+      const entry = {what, session: sid, url: sid ? 'https://claude.ai/code/' + sid : 'https://claude.ai/code', at: new Date().toISOString()};
+      analyses[it.id] = entry; render();
+      try { await db.doc('analyses/' + it.id).set(entry); } catch (e) {}
+      say(`📊 Earnings analysis of ${what} started — the report will be in that Claude session`);
+    } catch (e) {
+      say(e && (e.code === 'not_granted' || e.code === 'approval_required') ? 'Allow Claude Code Remote to start analyses from this page.'
+        : e && e.code === 'server_not_connected' ? 'Claude Code Remote isn’t connected for this page.' : 'Couldn’t start the analysis. Try again.');
+    }
   }
 
   function row(it){
@@ -616,7 +673,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
         <option value="__new">➕ New project from this…</option></select><button class="act pick-cancel">Cancel</button></div>` : '') : '';
     const title = c && c.summary ? (it.url ? `<a class="t" href="${esc(it.url)}" target="_blank" rel="noopener">${esc(c.summary)}</a>` : `<span class="t">${esc(c.summary)}</span>`) : titleHtml;
     return `<article class="it ${esc(prioOf(it))}"><div class="ic" aria-hidden="true">${esc(it.icon)}</div>
-      <div class="main"><div class="trow">${title}${db && statusOf(it) !== 'trash' ? `<button class="star${prioOf(it) === 'high' ? ' on' : ''}" data-id="${esc(it.id)}" aria-pressed="${prioOf(it) === 'high'}" aria-label="Priority" title="Priority">${prioOf(it) === 'high' ? '★' : '☆'}</button>` : prioOf(it) === 'high' ? '<span class="star on" aria-label="Priority">★</span>' : ''}</div>${meta ? `<div class="meta">${meta}</div>` : ''}
+      <div class="main"><div class="trow">${title}${db && statusOf(it) !== 'trash' ? `<button class="star${prioOf(it) === 'high' ? ' on' : ''}" data-id="${esc(it.id)}" aria-pressed="${prioOf(it) === 'high'}" aria-label="Priority" title="Priority">${prioOf(it) === 'high' ? '★' : '☆'}</button>` : prioOf(it) === 'high' ? '<span class="star on" aria-label="Priority">★</span>' : ''}${db && statusOf(it) !== 'trash' ? `<button class="ea" data-id="${esc(it.id)}" aria-label="Earnings analysis" title="Earnings analysis">📊</button>` : ''}</div>${eaBlock(it)}${meta ? `<div class="meta">${meta}</div>` : ''}
         ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
         ${reading === it.id ? `<div class="body">${esc(it.body)}</div>` : it.snippet ? `<div class="snip">${esc(it.snippet)}</div>` : ''}${cal}
         ${tags ? `<div class="tags">${tags}</div>` : ''}</div>
@@ -1089,6 +1146,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
     catch (e) { say('Couldn’t save that. Try again.'); }
   }
   onLists('keydown', e => { if (e.target.classList.contains('who-new') && e.key === 'Enter') saveWho(e.target.dataset.id); });
+  onLists('keydown', e => { if (e.target.classList.contains('ea-what') && e.key === 'Enter') { const it = all.find(x => x.id === e.target.dataset.id); if (it) runEarnings(it); } });
   async function saveNewCategory(id){
     const box = document.querySelector(`.cat-new[data-id="${CSS.escape(id)}"]`);
     const cat = (box && box.value || '').trim();
