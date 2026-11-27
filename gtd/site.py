@@ -359,9 +359,9 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
   // Triage choices live in the page's database (decisions/<item id> = {decision, at});
   // `gtd decide` later writes them into the items themselves.
   const onLists = (ev, fn) => ['out', 'sout', 'nout', 'wout', 'pout', 'hout'].forEach(id => document.getElementById(id).addEventListener(ev, fn));
-  const VIEWS = [['inbox','In-tray'], ['later','Review later'], ['reference','Archive'], ['trash','Trash']];
-  const ACTIONS = {done:'✓ Done', next:'✅ Next', waiting:'🕓 Waiting', trash:'🗑 Trash', later:'⏳ Review later', someday:'💭 Someday', reference:'🗄 Archive', inbox:'↩ Back to in-tray'};
-  const DONE = {done:'Done', next:'Moved to Next actions', waiting:'Moved to Waiting for', trash:'Moved to Trash', later:'Saved for review later', someday:'Moved to Someday / maybe', reference:'Archived for reference', inbox:'Back in the in-tray'};
+  const VIEWS = [['inbox','In-tray'], ['later','Later'], ['reference','Archive'], ['trash','Trash']];
+  const ACTIONS = {done:'✓ Done', next:'✅ Next', waiting:'🕓 Waiting', trash:'🗑 Trash', later:'⏳ Later', someday:'💭 Someday', reference:'🗄 Archive', inbox:'↩ Back to in-tray'};
+  const DONE = {done:'Done', next:'Moved to Next actions', waiting:'Moved to Waiting for', trash:'Moved to Trash', later:'Saved for later', someday:'Moved to Someday / maybe', reference:'Archived for reference', inbox:'Back in the in-tray'};
   const decided = {}, edits = {};
   let editing = '', picking = '', filing = '', newCatFor = '', whoFor = '', reading = '';
   const categories = new Set();  // archive categories: from the page's database + those already used
@@ -601,7 +601,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
         <div class="btns"><button class="act save cal-save" data-id="${esc(it.id)}">Save</button><button class="act cal-cancel">Cancel</button></div></div>`;
     }
     const st = statusOf(it);
-    const acts = db ? `<div class="acts">${Object.keys(ACTIONS).filter(d => d !== st && !(st === 'trash' && d !== 'inbox') && (d !== 'done' || st === 'next' || st === 'waiting'))
+    const acts = db ? `<div class="acts">${Object.keys(ACTIONS).filter(d => d !== st && !(st === 'trash' && d !== 'inbox') && (d !== 'done' || st === 'next' || st === 'waiting') && !(d === 'trash' && st === 'next'))
       .map(d => d === 'reference' ? `<button class="act reference to-cat" data-id="${esc(it.id)}">${ACTIONS[d]} ▾</button>`
                                   : `<button class="act ${d}" data-id="${esc(it.id)}" data-d="${d}">${ACTIONS[d]}</button>`).join('')}${st === 'reference' ? `<button class="act to-cat" data-id="${esc(it.id)}">🏷 Category ▾</button>` : ''}${st === 'waiting' ? `<button class="act to-who" data-id="${esc(it.id)}">👤 ${waitOf(it) ? 'Change who' : 'Who?'}</button>` : ''}${st !== 'trash' ? `<button class="act to-proj" data-id="${esc(it.id)}">📁 Project</button>` : ''}</div>` +
       (filing === it.id ? `<div class="pick"><select data-id="${esc(it.id)}" class="cat-pick"><option value="">Archive under…</option>
@@ -623,7 +623,7 @@ a.t:hover{text-decoration:underline;text-decoration-color:var(--faint)}
       <div class="age${h > 48 ? ' stale' : ''}" title="${esc(new Date(it.at).toLocaleString())}">${age(h)}</div>${acts}</article>`;
   }
 
-  const EMPTY = {inbox: 'The tray is empty. Inbox zero.', later: 'Nothing saved for review later.',
+  const EMPTY = {inbox: 'The tray is empty. Inbox zero.', later: 'Nothing saved for later.',
                  reference: 'Nothing archived yet.', trash: 'Trash is empty.',
                  someday: 'Nothing here yet — things you might do one day, but not now.'};
   function draw(){
